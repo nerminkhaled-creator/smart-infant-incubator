@@ -25,3 +25,4 @@ IoT incubator prototype built with ESP32, MQTT, Node-RED and a Telegram bot. **A
 Educational prototype, **not a medical device**. The public MQTT broker is unencrypted and open, so do not send real patient data.
 
 Presentation (includes the earlier Wokwi simulation design): [docs/presentation.pdf](docs/presentation.pdf)
+https://wokwi.com/projects/483234249443174401
