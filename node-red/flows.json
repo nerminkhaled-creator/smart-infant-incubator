@@ -1,0 +1,239 @@
+[
+  {
+    "id": "inc_flow",
+    "type": "tab",
+    "label": "Smart Incubator MQTT",
+    "disabled": false,
+    "info": "ESP32 Smart Incubator Dashboard"
+  },
+  {
+    "id": "inc_tab",
+    "type": "ui_tab",
+    "name": "Smart Incubator",
+    "icon": "dashboard",
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "inc_group",
+    "type": "ui_group",
+    "name": "Incubator Monitoring",
+    "tab": "inc_tab",
+    "order": 1,
+    "disp": true,
+    "width": "12",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "inc_broker",
+    "type": "mqtt-broker",
+    "name": "HiveMQ Public Broker",
+    "broker": "broker.hivemq.com",
+    "port": "1883",
+    "clientid": "NodeRED_Incubator_Dashboard",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": ""
+  },
+  {
+    "id": "f141cd37410a1344",
+    "type": "telegram bot",
+    "botname": "smart incubator",
+    "usernames": "",
+    "chatids": "",
+    "baseapiurl": "",
+    "testenvironment": false,
+    "updatemode": "polling",
+    "pollinterval": 300,
+    "usesocks": false,
+    "sockshost": "",
+    "socksprotocol": "socks5",
+    "socksport": 6667,
+    "socksusername": "anonymous",
+    "sockspassword": "",
+    "bothost": "",
+    "botpath": "",
+    "localbothost": "0.0.0.0",
+    "localbotport": 8443,
+    "publicbotport": 8443,
+    "privatekey": "",
+    "certificate": "",
+    "useselfsignedcertificate": false,
+    "sslterminated": false,
+    "verboselogging": false
+  },
+  {
+    "id": "9494318267304033",
+    "type": "global-config",
+    "env": [],
+    "modules": {
+      "node-red-dashboard": "3.6.6",
+      "node-red-contrib-telegrambot": "19.0.5"
+    }
+  },
+  {
+    "id": "inc_mqtt",
+    "type": "mqtt in",
+    "z": "inc_flow",
+    "name": "ESP32 Incubator Data",
+    "topic": "incubator/data",
+    "qos": "0",
+    "datatype": "utf8",
+    "broker": "inc_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 180,
+    "y": 160,
+    "wires": [
+      [
+        "inc_json"
+      ]
+    ]
+  },
+  {
+    "id": "inc_json",
+    "type": "json",
+    "z": "inc_flow",
+    "name": "Parse JSON",
+    "property": "payload",
+    "action": "",
+    "pretty": false,
+    "x": 390,
+    "y": 160,
+    "wires": [
+      [
+        "inc_function",
+        "f15beac643c914e4"
+      ]
+    ]
+  },
+  {
+    "id": "inc_function",
+    "type": "function",
+    "z": "inc_flow",
+    "name": "Prepare All Sensor Cards",
+    "func": "const p = msg.payload;\n\nif (!p || typeof p !== 'object') return null;\n\n// تحويل الحالات إلى ON / OFF بشكل آمن\nfunction isOn(value) {\n    return value === true || value === 1 || value === '1' ||\n           value === 'true' || value === 'ON';\n}\n\nfunction state(value) {\n    return isOn(value) ? 'ON' : 'OFF';\n}\n\nfunction card(name, value, status, kind) {\n    return {\n        name: name,\n        value: value,\n        status: status,\n        kind: kind || 'normal'\n    };\n}\n\n// قراءة آخر 30 قيمة محفوظة\nlet history = context.get('incubatorHistory') || {\n    temperature: [],\n    humidity: [],\n    gas: []\n};\n\n// إضافة القراءة الحالية إذا كانت رقمية\nfunction addReading(key, value) {\n    const n = Number(value);\n\n    if (value !== null && value !== undefined && value !== '' &&\n        Number.isFinite(n)) {\n        history[key].push({\n            time: new Date().toLocaleTimeString(),\n            value: n\n        });\n\n        if (history[key].length > 30) {\n            history[key].shift();\n        }\n    }\n}\n\naddReading('temperature', p.temperature);\naddReading('humidity', p.humidity);\naddReading('gas', p.gas);\n\n// حفظ التاريخ في ذاكرة Function Node\ncontext.set('incubatorHistory', history);\n\n// تجهيز نقاط الرسم البياني\nfunction makeChart(key) {\n    const readings = history[key];\n\n    if (!readings || readings.length === 0) {\n        return {\n            points: '',\n            current: '--',\n            min: '--',\n            max: '--',\n            count: 0\n        };\n    }\n\n    const values = readings.map(r => r.value);\n    let min = Math.min(...values);\n    let max = Math.max(...values);\n\n    // منع القسمة على صفر إذا كانت القراءات متساوية\n    if (min === max) {\n        min -= 1;\n        max += 1;\n    }\n\n    const padding = (max - min) * 0.15;\n    min -= padding;\n    max += padding;\n\n    const points = readings.map((r, index) => {\n        const x = readings.length === 1\n            ? 300\n            : 20 + (index / (readings.length - 1)) * 560;\n\n        const y = 160 - ((r.value - min) / (max - min)) * 130;\n\n        return x.toFixed(1) + ',' + y.toFixed(1);\n    }).join(' ');\n\n    return {\n        points: points,\n        current: values[values.length - 1].toFixed(1),\n        min: Math.min(...values).toFixed(1),\n        max: Math.max(...values).toFixed(1),\n        count: readings.length\n    };\n}\n\n// تجهيز الكروت\nconst cards = [\n    card(\n        'Temperature - DHT',\n        p.temperature == null ? 'SENSOR ERROR' :\n            Number(p.temperature).toFixed(1) + ' °C',\n        p.temperature == null ? 'ERROR' : 'LIVE READING',\n        'normal'\n    ),\n\n    card(\n        'Humidity - DHT',\n        p.humidity == null ? 'SENSOR ERROR' :\n            Number(p.humidity).toFixed(1) + ' %',\n        p.humidity == null ? 'ERROR' : 'LIVE READING',\n        'normal'\n    ),\n\n    card(\n        'Oxygen SpO2',\n        p.oxygen == null ? '--' : p.oxygen + ' %',\n        'POTENTIOMETER SIMULATION',\n        'normal'\n    ),\n\n    card(\n        'Heart Rate',\n        p.heart_rate == null ? '--' : p.heart_rate + ' BPM',\n        'POTENTIOMETER SIMULATION',\n        'normal'\n    ),\n\n    card(\n        'Gas Sensor',\n        p.gas == null ? '--' : p.gas,\n        isOn(p.high_gas) ? 'GAS ALERT' : 'NORMAL',\n        isOn(p.high_gas) ? 'danger' : 'safe'\n    ),\n\n    card(\n        'Water Level',\n        p.water == null ? '--' : p.water,\n        isOn(p.low_water) ? 'LOW WATER ALERT' : 'NORMAL',\n        isOn(p.low_water) ? 'warning' : 'safe'\n    ),\n\n    card(\n        'LDR Sensor',\n        p.ldr == null ? '--' : p.ldr,\n        'RAW LIGHT READING',\n        'normal'\n    ),\n\n    card(\n        'IR Sensor',\n        p.ir == null ? '--' : p.ir,\n        isOn(p.ir_alert) ? 'MOTION / IR ALERT' : 'NORMAL',\n        isOn(p.ir_alert) ? 'warning' : 'safe'\n    ),\n\n    card(\n        'Reed Switch - Door',\n        p.reed == null ? '--' : p.reed,\n        isOn(p.door_alert) ? 'DOOR OPEN' : 'DOOR CLOSED',\n        isOn(p.door_alert) ? 'warning' : 'safe'\n    ),\n\n    card(\n        'Fan - GPIO27',\n        state(p.fan),\n        isOn(p.fan) ? 'FAN RUNNING' : 'FAN STOPPED',\n        isOn(p.fan) ? 'active' : 'inactive'\n    ),\n\n    card(\n        'Heater LED - GPIO13',\n        state(p.heater),\n        isOn(p.heater) ? 'HEATER ON' : 'HEATER OFF',\n        isOn(p.heater) ? 'active' : 'inactive'\n    ),\n\n    card(\n        'Alert LED - GPIO32',\n        state(p.alarm),\n        isOn(p.alarm) ? 'ALERT ACTIVE' : 'NO ALERT',\n        isOn(p.alarm) ? 'danger' : 'safe'\n    ),\n\n    card(\n        'Buzzer - GPIO25',\n        state(p.alarm),\n        isOn(p.alarm) ? 'ALARM COMMAND ACTIVE' : 'BUZZER OFF',\n        isOn(p.alarm) ? 'danger' : 'safe'\n    ),\n\n    card(\n        'Humidifier - GPIO26',\n        state(p.humidifier),\n        isOn(p.humidifier) ? 'HUMIDIFIER ON' : 'HUMIDIFIER OFF',\n        isOn(p.humidifier) ? 'active' : 'inactive'\n    ),\n\n    card(\n        'Pressure - BMP280',\n        p.pressure == null ? 'NOT AVAILABLE' :\n            Number(p.pressure).toFixed(1) + ' hPa',\n        p.pressure == null ? 'SENSOR ERROR' : 'LIVE READING',\n        'normal'\n    )\n];\n\n// إرسال الكروت والرسوم البيانية\nmsg.payload = {\n    cards: cards,\n\n    charts: {\n        temperature: makeChart('temperature'),\n        humidity: makeChart('humidity'),\n        gas: makeChart('gas')\n    },\n\n    received: new Date().toLocaleTimeString(),\n    connection: 'MQTT DATA RECEIVED'\n};\n\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 660,
+    "y": 160,
+    "wires": [
+      [
+        "inc_dashboard"
+      ]
+    ]
+  },
+  {
+    "id": "inc_dashboard",
+    "type": "ui_template",
+    "z": "inc_flow",
+    "group": "inc_group",
+    "name": "Incubator Sensor Cards",
+    "order": 1,
+    "width": "0",
+    "height": "0",
+    "format": "<div class=\"inc-dashboard\" ng-if=\"msg.payload\">\n\n  <!-- HEADER -->\n  <div class=\"inc-header\">\n    <div class=\"inc-brand\">\n      <div class=\"inc-logo\">✚</div>\n      <div>\n        <div class=\"inc-heading\">SMART INCUBATOR</div>\n        <div class=\"inc-subtitle\">ADVANCED INFANT MONITORING SYSTEM</div>\n      </div>\n    </div>\n\n    <div class=\"inc-header-info\">\n      <div class=\"inc-live\">\n        <span class=\"inc-live-dot\"></span>\n        {{msg.payload.connection || 'WAITING FOR MQTT'}}\n      </div>\n      <div class=\"inc-time\">\n        LAST UPDATE: {{msg.payload.received || '--'}}\n      </div>\n    </div>\n  </div>\n\n  <!-- SECTION TITLE -->\n  <div class=\"inc-section\">\n    <div>\n      <div class=\"inc-section-title\">Monitoring Overview</div>\n      <div class=\"inc-section-sub\">\n        Real-time sensors & actuator status\n      </div>\n    </div>\n    <div class=\"inc-live-label\">● LIVE MONITORING</div>\n  </div>\n\n  <!-- SENSOR CARDS -->\n  <div class=\"inc-grid\">\n    <div class=\"inc-card\" ng-repeat=\"item in msg.payload.cards track by $index\" ng-class=\"item.kind\">\n\n      <div class=\"inc-card-top\">\n        <span class=\"inc-dot\"></span>\n        <span class=\"inc-name\">{{item.name}}</span>\n      </div>\n\n      <div class=\"inc-value\">{{item.value}}</div>\n\n      <div class=\"inc-card-bottom\">\n        <span class=\"inc-status\">{{item.status}}</span>\n        <span class=\"inc-indicator\">●</span>\n      </div>\n    </div>\n  </div>\n\n  <!-- CHARTS SECTION -->\n  <div class=\"inc-section inc-chart-heading\">\n    <div>\n      <div class=\"inc-section-title\">Live Analytics</div>\n      <div class=\"inc-section-sub\">\n        Historical readings - last 30 samples\n      </div>\n    </div>\n    <div class=\"inc-live-label\">● LIVE CHARTS</div>\n  </div>\n\n  <div class=\"inc-chart-grid\" ng-if=\"msg.payload.charts\">\n\n    <!-- TEMPERATURE CHART -->\n    <div class=\"inc-chart-card\">\n      <div class=\"inc-chart-title\">Temperature History</div>\n      <div class=\"inc-chart-sub\">DHT sensor · °C</div>\n\n      <div class=\"inc-chart-current\">\n        {{msg.payload.charts.temperature.current}} °C\n      </div>\n\n      <svg viewBox=\"0 0 600 190\" preserveAspectRatio=\"none\" class=\"inc-svg\">\n        <line x1=\"20\" y1=\"30\" x2=\"580\" y2=\"30\" class=\"chart-grid-line\" />\n        <line x1=\"20\" y1=\"75\" x2=\"580\" y2=\"75\" class=\"chart-grid-line\" />\n        <line x1=\"20\" y1=\"120\" x2=\"580\" y2=\"120\" class=\"chart-grid-line\" />\n        <line x1=\"20\" y1=\"160\" x2=\"580\" y2=\"160\" class=\"chart-grid-line\" />\n\n        <polyline ng-attr-points=\"{{msg.payload.charts.temperature.points}}\" class=\"chart-line chart-temp\" />\n      </svg>\n\n      <div class=\"inc-chart-stats\">\n        <span>MIN: {{msg.payload.charts.temperature.min}}</span>\n        <span>MAX: {{msg.payload.charts.temperature.max}}</span>\n        <span>{{msg.payload.charts.temperature.count}} SAMPLES</span>\n      </div>\n    </div>\n\n    <!-- HUMIDITY CHART -->\n    <div class=\"inc-chart-card\">\n      <div class=\"inc-chart-title\">Humidity History</div>\n      <div class=\"inc-chart-sub\">DHT sensor · %</div>\n\n      <div class=\"inc-chart-current\">\n        {{msg.payload.charts.humidity.current}} %\n      </div>\n\n      <svg viewBox=\"0 0 600 190\" preserveAspectRatio=\"none\" class=\"inc-svg\">\n        <line x1=\"20\" y1=\"30\" x2=\"580\" y2=\"30\" class=\"chart-grid-line\" />\n        <line x1=\"20\" y1=\"75\" x2=\"580\" y2=\"75\" class=\"chart-grid-line\" />\n        <line x1=\"20\" y1=\"120\" x2=\"580\" y2=\"120\" class=\"chart-grid-line\" />\n        <line x1=\"20\" y1=\"160\" x2=\"580\" y2=\"160\" class=\"chart-grid-line\" />\n\n        <polyline ng-attr-points=\"{{msg.payload.charts.humidity.points}}\" class=\"chart-line chart-humidity\" />\n      </svg>\n\n      <div class=\"inc-chart-stats\">\n        <span>MIN: {{msg.payload.charts.humidity.min}}</span>\n        <span>MAX: {{msg.payload.charts.humidity.max}}</span>\n        <span>{{msg.payload.charts.humidity.count}} SAMPLES</span>\n      </div>\n    </div>\n\n    <!-- GAS CHART -->\n    <div class=\"inc-chart-card\">\n      <div class=\"inc-chart-title\">Gas Sensor History</div>\n      <div class=\"inc-chart-sub\">Gas sensor · Raw reading</div>\n\n      <div class=\"inc-chart-current\">\n        {{msg.payload.charts.gas.current}}\n      </div>\n\n      <svg viewBox=\"0 0 600 190\" preserveAspectRatio=\"none\" class=\"inc-svg\">\n        <line x1=\"20\" y1=\"30\" x2=\"580\" y2=\"30\" class=\"chart-grid-line\" />\n        <line x1=\"20\" y1=\"75\" x2=\"580\" y2=\"75\" class=\"chart-grid-line\" />\n        <line x1=\"20\" y1=\"120\" x2=\"580\" y2=\"120\" class=\"chart-grid-line\" />\n        <line x1=\"20\" y1=\"160\" x2=\"580\" y2=\"160\" class=\"chart-grid-line\" />\n\n        <polyline ng-attr-points=\"{{msg.payload.charts.gas.points}}\" class=\"chart-line chart-gas\" />\n      </svg>\n\n      <div class=\"inc-chart-stats\">\n        <span>MIN: {{msg.payload.charts.gas.min}}</span>\n        <span>MAX: {{msg.payload.charts.gas.max}}</span>\n        <span>{{msg.payload.charts.gas.count}} SAMPLES</span>\n      </div>\n    </div>\n\n  </div>\n\n  <!-- FOOTER -->\n  <div class=\"inc-footer\">\n    <span>SMART INCUBATOR</span>\n    <span>IoT HEALTH MONITORING SYSTEM</span>\n  </div>\n\n</div>\n\n<style>\n  /* DASHBOARD BACKGROUND */\n  .inc-dashboard {\n    width: 100%;\n    min-height: 100vh;\n    padding: 22px;\n    box-sizing: border-box;\n    color: #f4f8ff;\n    background: linear-gradient(135deg, #071426, #102d4b 55%, #071426);\n    font-family: Arial, sans-serif;\n  }\n\n  /* HEADER */\n  .inc-header {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 18px;\n    padding: 22px 26px;\n    margin-bottom: 25px;\n    border: 1px solid rgba(105, 190, 255, .25);\n    border-radius: 18px;\n    background: linear-gradient(110deg, #142c49, #203e60);\n    box-shadow: 0 8px 25px rgba(0, 0, 0, .25);\n  }\n\n  .inc-brand {\n    display: flex;\n    align-items: center;\n    gap: 14px;\n  }\n\n  .inc-logo {\n    width: 48px;\n    height: 48px;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    border-radius: 14px;\n    color: white;\n    font-size: 27px;\n    background: linear-gradient(135deg, #00bce5, #2474ce);\n  }\n\n  .inc-heading {\n    font-size: 25px;\n    font-weight: 800;\n    letter-spacing: 1.5px;\n  }\n\n  .inc-subtitle {\n    margin-top: 6px;\n    font-size: 10px;\n    letter-spacing: 2px;\n    color: #a9c8e8;\n  }\n\n  .inc-header-info {\n    text-align: right;\n  }\n\n  .inc-live {\n    color: #70ffc0;\n    font-size: 12px;\n    font-weight: bold;\n  }\n\n  .inc-live-dot {\n    display: inline-block;\n    width: 9px;\n    height: 9px;\n    margin-right: 7px;\n    border-radius: 50%;\n    background: #25e69a;\n    box-shadow: 0 0 10px #25e69a;\n  }\n\n  .inc-time {\n    margin-top: 8px;\n    color: #b9cce0;\n    font-size: 11px;\n  }\n\n  /* SECTION TITLES */\n  .inc-section {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 10px;\n    margin: 22px 2px 16px;\n  }\n\n  .inc-section-title {\n    font-size: 21px;\n    font-weight: bold;\n    color: #fff;\n  }\n\n  .inc-section-sub {\n    margin-top: 5px;\n    font-size: 12px;\n    color: #9eb8d2;\n  }\n\n  .inc-live-label {\n    color: #55e8b1;\n    font-size: 11px;\n    font-weight: bold;\n    letter-spacing: 1px;\n  }\n\n  /* FOUR CARDS PER ROW */\n  .inc-grid {\n    display: grid;\n    grid-template-columns: repeat(4, minmax(0, 1fr));\n    gap: 17px;\n    width: 100%;\n  }\n\n  /* SENSOR CARDS */\n  .inc-card {\n    min-width: 0;\n    min-height: 145px;\n    padding: 18px;\n    box-sizing: border-box;\n    border-radius: 16px;\n    border: 1px solid rgba(140, 190, 230, .17);\n    background: linear-gradient(145deg, #193653, #10263e);\n    box-shadow: 0 7px 20px rgba(0, 0, 0, .22);\n    transition: transform .2s ease, box-shadow .2s ease;\n  }\n\n  .inc-card:hover {\n    transform: translateY(-4px);\n    box-shadow: 0 10px 25px rgba(0, 0, 0, .35);\n  }\n\n  .inc-card-top {\n    display: flex;\n    align-items: center;\n    gap: 9px;\n    min-height: 28px;\n  }\n\n  .inc-dot {\n    width: 10px;\n    height: 10px;\n    flex-shrink: 0;\n    border-radius: 50%;\n    background: #55caff;\n  }\n\n  .inc-name {\n    font-size: 13px;\n    font-weight: bold;\n    color: #dcecff;\n  }\n\n  .inc-value {\n    margin-top: 17px;\n    font-size: 29px;\n    line-height: 1.2;\n    font-weight: 800;\n    color: #fff;\n    overflow-wrap: anywhere;\n  }\n\n  .inc-card-bottom {\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    margin-top: 13px;\n  }\n\n  .inc-status {\n    font-size: 10px;\n    font-weight: bold;\n    letter-spacing: .6px;\n    color: #a9c4df;\n  }\n\n  .inc-indicator {\n    font-size: 12px;\n  }\n\n  /* STATUS COLORS */\n  .inc-card.safe,\n  .inc-card.active {\n    border-left: 4px solid #20d69a;\n  }\n\n  .inc-card.safe .inc-dot,\n  .inc-card.active .inc-dot,\n  .inc-card.safe .inc-indicator,\n  .inc-card.active .inc-indicator {\n    color: #20d69a;\n    background: #20d69a;\n  }\n\n  .inc-card.inactive {\n    border-left: 4px solid #8295aa;\n  }\n\n  .inc-card.inactive .inc-dot,\n  .inc-card.inactive .inc-indicator {\n    color: #8295aa;\n    background: #8295aa;\n  }\n\n  .inc-card.warning {\n    border-left: 4px solid #ffc04d;\n  }\n\n  .inc-card.warning .inc-dot,\n  .inc-card.warning .inc-indicator {\n    color: #ffc04d;\n    background: #ffc04d;\n  }\n\n  .inc-card.danger {\n    border-left: 4px solid #ff5368;\n  }\n\n  .inc-card.danger .inc-dot,\n  .inc-card.danger .inc-indicator {\n    color: #ff5368;\n    background: #ff5368;\n  }\n\n  .inc-card.normal {\n    border-left: 4px solid #42bfff;\n  }\n\n  .inc-card.normal .inc-dot,\n  .inc-card.normal .inc-indicator {\n    color: #42bfff;\n    background: #42bfff;\n  }\n\n  /* CHARTS */\n  .inc-chart-heading {\n    margin-top: 35px;\n  }\n\n  .inc-chart-grid {\n    display: grid;\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n    gap: 17px;\n  }\n\n  .inc-chart-card {\n    min-width: 0;\n    padding: 18px;\n    border-radius: 16px;\n    border: 1px solid rgba(140, 190, 230, .2);\n    background: linear-gradient(145deg, #193653, #10263e);\n    box-shadow: 0 7px 20px rgba(0, 0, 0, .22);\n  }\n\n  .inc-chart-title {\n    font-size: 15px;\n    font-weight: bold;\n    color: #f2f8ff;\n  }\n\n  .inc-chart-sub {\n    margin-top: 5px;\n    font-size: 11px;\n    color: #9eb8d2;\n  }\n\n  .inc-chart-current {\n    margin-top: 13px;\n    font-size: 25px;\n    font-weight: bold;\n    color: #fff;\n  }\n\n  .inc-svg {\n    display: block;\n    width: 100%;\n    height: 155px;\n    margin-top: 8px;\n    overflow: visible;\n  }\n\n  .chart-grid-line {\n    stroke: rgba(170, 205, 235, .15);\n    stroke-width: 1;\n    stroke-dasharray: 5 5;\n  }\n\n  .chart-line {\n    fill: none;\n    stroke-width: 4;\n    stroke-linecap: round;\n    stroke-linejoin: round;\n  }\n\n  .chart-temp {\n    stroke: #35c9ff;\n  }\n\n  .chart-humidity {\n    stroke: #27dfa8;\n  }\n\n  .chart-gas {\n    stroke: #ffbd55;\n  }\n\n  .inc-chart-stats {\n    display: flex;\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 7px;\n    padding-top: 12px;\n    border-top: 1px solid rgba(170, 205, 235, .15);\n    color: #a9c4df;\n    font-size: 9px;\n  }\n\n  /* FOOTER */\n  .inc-footer {\n    display: flex;\n    justify-content: space-between;\n    flex-wrap: wrap;\n    gap: 10px;\n    margin-top: 28px;\n    padding: 16px 5px;\n    border-top: 1px solid rgba(150, 190, 230, .18);\n    color: #8daac5;\n    font-size: 10px;\n    letter-spacing: 1px;\n  }\n\n  /* LAPTOP */\n  @media (max-width:1100px) {\n    .inc-grid {\n      grid-template-columns: repeat(3, minmax(0, 1fr));\n    }\n\n    .inc-chart-grid {\n      grid-template-columns: repeat(2, minmax(0, 1fr));\n    }\n  }\n\n  /* TABLET */\n  @media (max-width:750px) {\n    .inc-grid {\n      grid-template-columns: repeat(2, minmax(0, 1fr));\n      gap: 10px;\n    }\n\n    .inc-chart-grid {\n      grid-template-columns: 1fr;\n    }\n\n    .inc-dashboard {\n      padding: 12px;\n    }\n\n    .inc-heading {\n      font-size: 20px;\n    }\n\n    .inc-header-info {\n      text-align: left;\n    }\n  }\n\n  /* MOBILE */\n  @media (max-width:420px) {\n    .inc-grid {\n      grid-template-columns: repeat(2, minmax(0, 1fr));\n      gap: 8px;\n    }\n\n    .inc-card {\n      padding: 11px;\n      min-height: 120px;\n    }\n\n    .inc-value {\n      font-size: 21px;\n    }\n\n    .inc-name {\n      font-size: 11px;\n    }\n  }\n  /* ===== FULL DARK DASHBOARD BACKGROUND ===== */\n  /* ===== FULL WIDTH ===== */\n  html, body {\n  width: 100% !important;\n  margin: 0 !important;\n  overflow-x: hidden !important;\n  background: #071426 !important;\n  }\n  \n  .nr-dashboard-theme md-content,\n  .nr-dashboard-theme .nr-dashboard-cardcontainer,\n  .nr-dashboard-theme ui-card-panel,\n  .nr-dashboard-theme .nr-dashboard-cardpanel,\n  .nr-dashboard-theme .nr-dashboard-template,\n  .nr-dashboard-theme md-card {\n  width: 100% !important;\n  max-width: none !important;\n  min-width: 0 !important;\n  margin: 0 !important;\n  padding: 0 !important;\n  overflow: visible !important;\n  background: transparent !important;\n  box-shadow: none !important;\n  border-radius: 0 !important;\n  }\n  \n  .inc-dashboard {\n  width: 100% !important;\n  max-width: none !important;\n  margin: 0 !important;\n  padding: 14px !important;\n  box-sizing: border-box;\n  min-height: 100vh;\n  background: linear-gradient(135deg, #071426, #102d4b, #071426) !important;\n  }\n  \n  /* Cards per row (wide screens) */\n  @media (min-width: 1101px) {\n  .inc-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 12px !important; }\n  .inc-chart-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 12px !important; }\n  .inc-card { min-height: 112px !important; padding: 12px !important; }\n  .inc-value { font-size: 23px !important; margin-top: 10px !important; }\n  .inc-svg { height: 105px !important; }\n  }\n  @media (max-width: 1100px) {\n  .inc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }\n  .inc-chart-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }\n  }\n  @media (max-width: 750px) {\n  .inc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }\n  .inc-chart-grid { grid-template-columns: 1fr !important; }\n  }\n  \n</style>",
+    "storeOutMessages": true,
+    "fwdInMessages": true,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 930,
+    "y": 160,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "9ad941c969080237",
+    "type": "telegram receiver",
+    "z": "inc_flow",
+    "name": "",
+    "bot": "f141cd37410a1344",
+    "saveDataDir": "",
+    "filterCommands": false,
+    "hasinput": false,
+    "inputs": 0,
+    "handleallupdates": false,
+    "handleprocessupdates": false,
+    "x": 150,
+    "y": 300,
+    "wires": [
+      [
+        "6efba46cbc46f216"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "3a0024790d7c1fe1",
+    "type": "telegram sender",
+    "z": "inc_flow",
+    "name": "",
+    "bot": "f141cd37410a1344",
+    "haserroroutput": false,
+    "outputs": 1,
+    "x": 610,
+    "y": 300,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "6efba46cbc46f216",
+    "type": "function",
+    "z": "inc_flow",
+    "name": "reply status",
+    "func": "const text = (msg.payload.content || '').trim();\n\nif (!text.startsWith('/status')) return null;\n\nconst chatId = msg.payload.chatId;\nconst p = flow.get('latest');\n\nif (!p) return {\n    payload: {\n        chatId,\n        type: 'message',\n        content: 'لسه مفيش قراءات وصلت'\n    }\n};\n\nconst on = v => v === true || v === 1 || v === '1' || v === 'true' || v === 'ON';\n\nconst f = (v, u = '') => v == null ? '--' : v + u;\n\nconst s = v => on(v) ? 'ON' : 'OFF';\n\nconst kw = flow.get('kw') || 0;\nconst kwh = flow.get('kwh') || 0;\n\nconst content =\n`🩺 Smart Incubator\n🌡️ Temp: ${f(p.temperature, ' °C')}\n💧 Humidity: ${f(p.humidity, ' %')}\n🫁 SpO2: ${f(p.oxygen, ' %')}\n❤️ Heart: ${f(p.heart_rate, ' BPM')}\n☁️ Gas: ${f(p.gas)} ${on(p.high_gas) ? '⚠️' : ''}\n🚰 Water: ${f(p.water)} ${on(p.low_water) ? '⚠️' : ''}\n💡 LDR: ${f(p.ldr)}\n📡 IR: ${f(p.ir)}\n🚪 Door: ${on(p.door_alert) ? 'OPEN ⚠️' : 'CLOSED'}\n⏱️ Pressure: ${f(p.pressure, ' hPa')}\n\n⚙️ Fan: ${s(p.fan)} | Heater: ${s(p.heater)}\nHumidifier: ${s(p.humidifier)} | Alarm: ${s(p.alarm)}\n\n⚡ Power now: ${kw.toFixed(3)} kW\n🔋 Energy total: ${kwh.toFixed(4)} kWh`;\n\nreturn {\n    payload: {\n        chatId,\n        type: 'message',\n        content\n    }\n};",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 390,
+    "y": 300,
+    "wires": [
+      [
+        "3a0024790d7c1fe1"
+      ]
+    ]
+  },
+  {
+    "id": "f15beac643c914e4",
+    "type": "function",
+    "z": "inc_flow",
+    "name": "store data",
+    "func": "const p = msg.payload;\n\nif (!p || typeof p !== 'object') return null;\n\nconst on = v => v === true || v === 1 || v === '1' || v === 'true' || v === 'ON';\n\nconst W = { fan: 5, heater: 40, humidifier: 15, alarm: 3 };\n\nlet watts = 1;\n\nfor (const k in W) if (on(p[k])) watts += W[k];\n\nconst now = Date.now();\nconst last = flow.get('lastTs') || now;\nconst prevKw = flow.get('kw') || 0;\n\nlet kwh = flow.get('kwh') || 0;\n\nkwh += prevKw * (now - last) / 3600000;\n\nflow.set('kwh', kwh);\nflow.set('kw', watts / 1000);\nflow.set('lastTs', now);\nflow.set('latest', p);\n\nreturn null;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 620,
+    "y": 220,
+    "wires": [
+      []
+    ]
+  }
+]
