@@ -8,7 +8,9 @@ IoT incubator prototype built with ESP32, MQTT, Node-RED and a Telegram bot. **A
 - Control of fan, heater indicator, humidifier, alarm LED and buzzer
 - Node-RED dashboard with history charts
 - Telegram bot [@smart_iot_incubator_bot](https://t.me/smart_iot_incubator_bot): send `/status` for current readings (power/energy values are estimates)
+## 🎥 Video Demo
 
+[▶️ Watch the demo here](https://drive.google.com/file/d/1mGtuMqmcf1aXfeQxY7GtIVINOW00xp0h/view?usp=sharing)
 ## Architecture
 `ESP32 → MQTT (broker.hivemq.com, topic incubator/data) → Node-RED → Dashboard / Telegram`
 
